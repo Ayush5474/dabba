@@ -1,23 +1,39 @@
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { fits } from "./sheets";
 import type { Piece, SheetSize } from "./types";
 
 const MM = 72 / 25.4; // points per mm
 
+export interface Artwork {
+  brand?: string;
+  line2?: string;
+  /** PNG or JPEG bytes. */
+  logo?: { bytes: Uint8Array; type: "png" | "jpg" };
+}
+
 export interface PdfOptions {
   sheet: SheetSize;
+  artwork?: Artwork;
   /** Adds a diagonal "TEST PRINT" watermark (free download). */
   watermark?: boolean;
   title?: string;
 }
 
-/** Vector, true-scale PDF: one page per piece, cut = solid black, fold = dashed blue. */
+/**
+ * Vector, true-scale PDF: one page per piece, cut = solid black, fold = dashed blue.
+ * Pieces that only fit sideways are rotated so the box top points right.
+ */
 export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(opts.title ?? "dabba box");
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const { sheet } = opts;
+  const { sheet, artwork } = opts;
+  const logo = artwork?.logo
+    ? artwork.logo.type === "png"
+      ? await doc.embedPng(artwork.logo.bytes)
+      : await doc.embedJpg(artwork.logo.bytes)
+    : null;
 
   for (const piece of pieces) {
     const f = fits(piece, sheet);
@@ -25,38 +41,53 @@ export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Ui
     const pageW = sheet.width * MM;
     const pageH = sheet.height * MM;
     const page = doc.addPage([pageW, pageH]);
+    const rot = f.rotate;
 
-    const w = f.rotate ? piece.height : piece.width;
-    const h = f.rotate ? piece.width : piece.height;
+    const w = rot ? piece.height : piece.width;
+    const h = rot ? piece.width : piece.height;
     const ox = (sheet.width - w) / 2;
     const oy = (sheet.height - h) / 2;
-    // piece mm (y-down) → page points (y-up)
+    /** piece mm (y-down) → page points (y-up). Rotated: piece "up" points to +x. */
     const tp = ([x, y]: [number, number]) => {
-      const [px, py] = f.rotate ? [piece.height - y, x] : [x, y];
+      const [px, py] = rot ? [piece.height - y, x] : [x, y];
       return { x: (ox + px) * MM, y: pageH - (oy + py) * MM };
     };
-
-    const stroke = (lines: Piece["cut"], color: ReturnType<typeof rgb>, width: number, dash?: number[]) => {
-      for (const line of lines) {
-        const pts = line.closed ? [...line.points, line.points[0]] : line.points;
-        for (let i = 1; i < pts.length; i++) {
-          page.drawLine({ start: tp(pts[i - 1]), end: tp(pts[i]), thickness: width, color, dashArray: dash });
-        }
-      }
+    /** Centered text at a piece point, upright relative to the piece. */
+    const text = (str: string, at: [number, number], sizeMm: number, fnt: PDFFont, grey: number) => {
+      const size = sizeMm * MM;
+      const tw = fnt.widthOfTextAtSize(str, size);
+      const p = tp(at);
+      const color = rgb(grey, grey, grey);
+      page.drawText(str, rot
+        ? { x: p.x - size / 3, y: p.y + tw / 2, size, font: fnt, color, rotate: degrees(-90) }
+        : { x: p.x - tw / 2, y: p.y - size / 3, size, font: fnt, color });
     };
-    stroke(piece.cut, rgb(0, 0, 0), 0.6);
-    stroke(piece.fold, rgb(0.1, 0.35, 0.85), 0.5, [4, 3]);
+
+    stroke(page, piece.cut, tp, rgb(0, 0, 0), 0.6);
+    stroke(page, piece.fold, tp, rgb(0.1, 0.35, 0.85), 0.5, [4, 3]);
+
+    const front = piece.regions?.front;
+    const hasArt = Boolean(front && artwork && (artwork.brand || artwork.line2 || logo));
+    if (front && artwork) {
+      const cx = front.x + front.w / 2;
+      if (logo) {
+        const scale = Math.min((front.w * 0.6) / logo.width, (front.h * 0.3) / logo.height);
+        const lw = logo.width * scale;
+        const lh = logo.height * scale;
+        const top = front.y + front.h * 0.38 - lh / 2;
+        const a = tp([cx - lw / 2, top]);
+        const b = tp([cx + lw / 2, top + lh]);
+        page.drawImage(logo, rot
+          ? { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y), width: lw * MM, height: lh * MM, rotate: degrees(-90) }
+          : { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: lw * MM, height: lh * MM });
+      }
+      if (artwork.brand) text(artwork.brand, [cx, front.y + front.h * (logo ? 0.62 : 0.48)], Math.min(front.w * 0.11, 9), bold, 0.07);
+      if (artwork.line2) text(artwork.line2, [cx, front.y + front.h * (logo ? 0.7 : 0.56)], Math.min(front.w * 0.055, 4.2), font, 0.25);
+    }
 
     for (const l of piece.labels) {
-      const size = l.size * MM;
-      const tw = bold.widthOfTextAtSize(l.text, size);
-      const p = tp([l.x, l.y]);
-      page.drawText(l.text, {
-        x: f.rotate ? p.x + size / 3 : p.x - tw / 2,
-        y: f.rotate ? p.y - tw / 2 : p.y - size / 3,
-        size, font: bold, color: rgb(0.6, 0.6, 0.6),
-        rotate: f.rotate ? degrees(90) : undefined,
-      });
+      if (hasArt && l.text === "FRONT") continue;
+      text(l.text, [l.x, l.y], l.size, bold, 0.6);
     }
 
     // Header + 100 mm scale bar
@@ -71,11 +102,29 @@ export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Ui
     page.drawText("100 mm", { x: sx + 102 * MM, y: sy, size: 6, font });
 
     if (opts.watermark) {
-      page.drawText("TEST PRINT · dabba", {
-        x: pageW * 0.18, y: pageH * 0.3, size: 48, font: bold,
-        color: rgb(0.77, 0.27, 0.12), opacity: 0.15, rotate: degrees(55),
-      });
+      for (const fy of [0.25, 0.6]) {
+        page.drawText("TEST PRINT · dabba", {
+          x: pageW * 0.15, y: pageH * fy, size: 44, font: bold,
+          color: rgb(0.77, 0.27, 0.12), opacity: 0.18, rotate: degrees(35),
+        });
+      }
     }
   }
   return doc.save();
+}
+
+function stroke(
+  page: PDFPage,
+  lines: Piece["cut"],
+  tp: (p: [number, number]) => { x: number; y: number },
+  color: ReturnType<typeof rgb>,
+  width: number,
+  dash?: number[],
+) {
+  for (const line of lines) {
+    const pts = line.closed ? [...line.points, line.points[0]] : line.points;
+    for (let i = 1; i < pts.length; i++) {
+      page.drawLine({ start: tp(pts[i - 1]), end: tp(pts[i]), thickness: width, color, dashArray: dash });
+    }
+  }
 }

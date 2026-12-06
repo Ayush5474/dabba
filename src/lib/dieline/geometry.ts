@@ -1,10 +1,11 @@
-import type { Label, Piece, Point, Polyline } from "./types";
+import type { Label, Piece, Point, Polyline, Rect } from "./types";
 
 /** Build pieces in y-up maths space, then convert to y-down with origin top-left. */
 export class PieceBuilder {
   cut: Polyline[] = [];
   fold: Polyline[] = [];
   labels: Label[] = [];
+  regions: Record<string, Rect> = {};
 
   addCut(points: Point[], closed = false) {
     this.cut.push({ points, closed });
@@ -16,6 +17,11 @@ export class PieceBuilder {
 
   addLabel(text: string, x: number, y: number, size = 4) {
     this.labels.push({ text, x, y, size });
+  }
+
+  /** Rect given by its bottom-left corner in y-up space. */
+  addRegion(key: string, x: number, y: number, w: number, h: number) {
+    this.regions[key] = { x, y, w, h };
   }
 
   build(name: string): Piece {
@@ -35,6 +41,9 @@ export class PieceBuilder {
         const [x, y] = tx([l.x, l.y]);
         return { ...l, x, y };
       }),
+      regions: Object.fromEntries(
+        Object.entries(this.regions).map(([k, r]) => [k, { x: round(r.x - minX), y: round(maxY - (r.y + r.h)), w: r.w, h: r.h }]),
+      ),
     };
   }
 }

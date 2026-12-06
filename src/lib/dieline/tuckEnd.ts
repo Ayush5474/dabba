@@ -63,6 +63,8 @@ export function tuckEnd(product: ProductSize, opts: TuckEndOptions = {}): TuckEn
   b.addFold([[sl, 0], [xe, 0]]);
   b.addFold([[fx, -D], [fx + W, -D]]);
 
+  b.addRegion("front", fx, 0, W, H);
+  b.addRegion("back", bx, 0, W, H);
   b.addLabel("FRONT", fx + W / 2, H / 2, 5);
   b.addLabel("SIDE", sr + D / 2, H / 2, 4);
   b.addLabel("BACK", bx + W / 2, H / 2, 5);

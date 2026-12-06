@@ -1,25 +1,43 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { Dieline } from "@/components/Dieline";
-import { SHEETS, bottleInserts, fits, piecesToPdf, smallestSheet, tuckEnd, type Piece } from "@/lib/dieline";
+import { Alert, Button } from "@/components/ui";
+import { SHEETS, fits, piecesToPdf, smallestSheet } from "@/lib/dieline";
+import { DRAFT_KEY, buildPieces, cleanDesign, defaultDesign, designTitle, type DesignParams } from "@/lib/design";
+import { DESIGN_PRICE_PAISE, formatINR, isAuthConfigured, isPaymentConfigured } from "@/lib/config";
+import { getSupabase } from "@/lib/supabase/client";
+import { useUser } from "@/lib/useUser";
+import { payForDesign } from "@/lib/checkout";
+import { savePdf } from "@/lib/savePdf";
 
-type Num = number | "";
+type Status = { tone: "info" | "error" | "success"; text: string } | null;
 
-function Field({ label, value, onChange }: { label: string; value: Num; onChange: (v: Num) => void }) {
+function NumField({ label, value, onChange, disabled }: { label: string; value: number; onChange: (v: number) => void; disabled?: boolean }) {
+  const [text, setText] = useState(String(value));
+  const [prev, setPrev] = useState(value);
+  if (prev !== value) {
+    // Value changed from outside (e.g. a design loaded): show it.
+    setPrev(value);
+    if (Number(text) !== value) setText(String(value));
+  }
   return (
     <label className="flex min-h-11 items-center justify-between border-b border-line text-sm">
       {label}
       <span className="flex items-center gap-1.5">
         <input
           inputMode="decimal"
-          value={value}
+          value={text}
+          disabled={disabled}
           onChange={(e) => {
-            const v = e.target.value.trim();
-            onChange(v === "" ? "" : Number.isFinite(Number(v)) ? Number(v) : value);
+            setText(e.target.value);
+            const n = Number(e.target.value);
+            if (e.target.value.trim() !== "" && Number.isFinite(n) && n > 0) onChange(n);
           }}
-          className="w-16 bg-transparent text-right text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          className="w-16 rounded bg-transparent text-right text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:text-muted"
         />
         <span className="text-xs text-muted">mm</span>
       </span>
@@ -27,98 +45,251 @@ function Field({ label, value, onChange }: { label: string; value: Num; onChange
   );
 }
 
+const download = savePdf;
+
+async function fileToLogo(file: Blob) {
+  const type = file.type === "image/png" ? "png" : "jpg";
+  return { bytes: new Uint8Array(await file.arrayBuffer()), type } as const;
+}
+
 export function Editor() {
-  const [w, setW] = useState<Num>(55);
-  const [d, setD] = useState<Num>(35);
-  const [h, setH] = useState<Num>(115);
-  const [tight, setTight] = useState(true);
-  const [shoulder, setShoulder] = useState<Num>(85);
-  const [cap, setCap] = useState<Num>(25);
-  const [brand, setBrand] = useState("YOUR BRAND");
-  const [sheetId, setSheetId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  const params = useSearchParams();
+  const { user } = useUser();
+  const [design, setDesign] = useState<DesignParams>(defaultDesign);
+  const [designId, setDesignId] = useState<string | null>(params.get("design"));
+  const [paid, setPaid] = useState(false);
+  const [logoPath, setLogoPath] = useState<string | null>(null);
+  const [logoFile, setLogoFile] = useState<Blob | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState<null | "test" | "save" | "pay">(null);
+  const [status, setStatus] = useState<Status>(null);
+  const loaded = useRef(false);
 
-  type Result = { error: string } | { box: ReturnType<typeof tuckEnd>; pieces: Piece[] };
-  const result = useMemo((): Result => {
-    if (!w || !d || !h) return { error: "Enter width, depth and height." };
-    try {
-      const product = { width: w, depth: d, height: h };
-      const box = tuckEnd(product);
-      const inserts: Piece[] = tight
-        ? bottleInserts(product, box.inner, {
-            shoulderHeight: shoulder || 0,
-            capWidth: cap || undefined,
-            capDepth: cap || undefined,
-          })
-        : [];
-      return { box, pieces: [box.piece, ...inserts] };
-    } catch (e) {
-      return { error: (e as Error).message };
+  // Load: saved design (?design=id) → browser draft → defaults
+  useEffect(() => {
+    if (loaded.current) return;
+    loaded.current = true;
+    const id = params.get("design");
+    const supabase = getSupabase();
+    if (id && supabase) {
+      supabase
+        .from("designs")
+        .select("params, paid, logo_path")
+        .eq("id", id)
+        .single()
+        .then(async ({ data }) => {
+          if (!data) return setStatus({ tone: "error", text: "Design not found." });
+          setDesign(cleanDesign(data.params));
+          setPaid(data.paid);
+          setLogoPath(data.logo_path);
+          if (data.logo_path) {
+            const { data: file } = await supabase.storage.from("logos").download(data.logo_path);
+            if (file) {
+              setLogoFile(file);
+              setLogoUrl(URL.createObjectURL(file));
+            }
+          }
+        });
+      return;
     }
-  }, [w, d, h, tight, shoulder, cap]);
+    // Restore an unsaved browser draft (e.g. after logging in mid-way).
+    Promise.resolve().then(() => {
+      try {
+        const raw = localStorage.getItem(DRAFT_KEY);
+        if (!raw) return;
+        const draft = JSON.parse(raw);
+        setDesign(cleanDesign(draft.design));
+        if (draft.logo) {
+          fetch(draft.logo).then((r) => r.blob()).then((b) => {
+            setLogoFile(b);
+            setLogoUrl(draft.logo);
+          });
+        }
+        if (draft.intent === "pay") setStatus({ tone: "info", text: "Welcome back. Tap Download to finish." });
+      } catch {}
+    });
+  }, [params]);
 
-  const pieces = "pieces" in result ? result.pieces : [];
-  const autoSheet = smallestSheet(pieces);
-  const sheet = SHEETS.find((s) => s.id === sheetId) ?? autoSheet;
+  const set = <K extends keyof DesignParams>(k: K, v: DesignParams[K]) => setDesign((d) => ({ ...d, [k]: v }));
 
-  async function download(watermark: boolean) {
-    if (!sheet || !pieces.length) return;
-    setBusy(true);
+  const result = useMemo(() => {
     try {
-      const bytes = await piecesToPdf(pieces, { sheet, watermark, title: brand || "dabba box" });
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `dabba-tuck-end-${w}x${d}x${h}${watermark ? "-test" : ""}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
+      return { ...buildPieces(design), error: null };
+    } catch (e) {
+      return { error: (e as Error).message, box: null, pieces: [] };
+    }
+  }, [design]);
+
+  const pieces = result.pieces;
+  const auto = smallestSheet(pieces);
+  const chosen = SHEETS.find((s) => s.id === design.sheetId);
+  const sheet = chosen && pieces.every((p) => fits(p, chosen).ok) ? chosen : auto;
+  const fileName = `dabba-${design.width}x${design.depth}x${design.height}`;
+
+  async function saveDraftLocally(intent?: "save" | "pay") {
+    let logo: string | undefined;
+    if (logoFile && logoFile.size < 1_500_000) {
+      logo = await new Promise<string>((res) => {
+        const r = new FileReader();
+        r.onload = () => res(String(r.result));
+        r.readAsDataURL(logoFile);
+      });
+    }
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ design, logo, intent }));
+    } catch {}
+  }
+
+  async function testPdf() {
+    if (!sheet) return;
+    setBusy("test");
+    try {
+      const bytes = await piecesToPdf(pieces, {
+        sheet,
+        watermark: true,
+        title: design.brand || "dabba box",
+        artwork: { brand: design.brand, line2: design.line2, logo: logoFile ? await fileToLogo(logoFile) : undefined },
+      });
+      await download(bytes, `${fileName}-test.pdf`);
+    } catch (e) {
+      setStatus({ tone: "error", text: (e as Error).message });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  /** Save to the account (creating or updating). Returns the design id. */
+  async function save(): Promise<string | null> {
+    const supabase = getSupabase();
+    if (!supabase || !user) return null;
+    let path = logoPath;
+    let id = designId;
+    const row = { name: designTitle(design), params: design };
+    if (!id) {
+      const { data, error } = await supabase.from("designs").insert({ ...row, user_id: user.id }).select("id").single();
+      if (error) throw new Error(error.message);
+      id = data.id as string;
+      setDesignId(id);
+      router.replace(`/create?design=${id}`, { scroll: false });
+    }
+    if (logoFile && !path) {
+      path = `${user.id}/${id}-${Date.now()}.${logoFile.type === "image/png" ? "png" : "jpg"}`;
+      const { error } = await supabase.storage.from("logos").upload(path, logoFile, { contentType: logoFile.type || "image/png" });
+      if (error) throw new Error(`Logo upload failed: ${error.message}`);
+      setLogoPath(path);
+    }
+    const { error } = await supabase.from("designs").update({ ...row, logo_path: logoFile ? path : null }).eq("id", id);
+    if (error) throw new Error(error.message);
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
+    return id;
+  }
+
+  async function onSave() {
+    if (!user) {
+      await saveDraftLocally("save");
+      return router.push("/login?next=/create");
+    }
+    setBusy("save");
+    try {
+      await save();
+      setStatus({ tone: "success", text: "Saved to My designs." });
+    } catch (e) {
+      setStatus({ tone: "error", text: (e as Error).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onBuy() {
+    if (!user) {
+      await saveDraftLocally("pay");
+      return router.push("/login?next=/create");
+    }
+    setBusy("pay");
+    setStatus(null);
+    try {
+      const id = await save();
+      if (!id) throw new Error("Could not save design");
+      if (!paid) {
+        await payForDesign(id, designTitle(design));
+        setPaid(true);
+      }
+      const res = await fetch(`/api/designs/${id}/pdf`);
+      if (!res.ok) throw new Error((await res.json()).error ?? "Download failed");
+      await download(await res.blob(), `${fileName}.pdf`);
+      setStatus({ tone: "success", text: "Paid. Your print-ready PDF is downloading. It's also in My designs." });
+    } catch (e) {
+      const msg = (e as Error).message;
+      setStatus({ tone: msg === "Payment cancelled" ? "info" : "error", text: msg });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function onLogo(file: File | undefined) {
+    if (!file) return;
+    if (!["image/png", "image/jpeg"].includes(file.type)) return setStatus({ tone: "error", text: "Use a PNG or JPG logo." });
+    if (file.size > 2 * 1024 * 1024) return setStatus({ tone: "error", text: "Logo must be under 2 MB." });
+    setLogoFile(file);
+    setLogoUrl(URL.createObjectURL(file));
+    setLogoPath(null);
+  }
+
+  const canBuy = isAuthConfigured && isPaymentConfigured && Boolean(sheet);
+
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-6 py-3">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-4 py-3 sm:px-6">
         <Logo />
-        <span className="flex-1 text-sm">
-          Tuck end box <span className="text-muted">· {w || "–"} × {d || "–"} × {h || "–"} mm</span>
+        <span className="min-w-0 flex-1 truncate text-sm">
+          {designTitle(design)}
+          {paid && <span className="ml-2 rounded-full bg-[#e7f3ea] px-2 py-0.5 text-xs font-medium text-[#1f5a35]">Paid</span>}
         </span>
-        <button
-          type="button"
-          disabled={!sheet || busy}
-          onClick={() => download(true)}
-          className="h-10 rounded-full border border-[#dcdcdc] px-4 text-sm font-medium disabled:opacity-40"
-        >
-          Test PDF
-        </button>
-        <button
-          type="button"
-          disabled
-          title="Payments coming soon (Razorpay)"
-          className="h-10 rounded-full bg-ink px-4 text-sm font-medium text-white disabled:opacity-40"
-        >
-          Download · ₹149
-        </button>
+        {user ? (
+          <Link href="/designs" className="hidden text-sm text-muted sm:block">My designs</Link>
+        ) : (
+          isAuthConfigured && <Link href="/login?next=/create" className="hidden text-sm text-muted sm:block">Log in</Link>
+        )}
+        <Button size="sm" variant="outline" onClick={onSave} disabled={!isAuthConfigured || busy !== null}>
+          {busy === "save" ? "Saving…" : "Save"}
+        </Button>
+        <Button size="sm" variant="outline" onClick={testPdf} disabled={!sheet || busy !== null}>
+          {busy === "test" ? "Making…" : "Test PDF"}
+        </Button>
+        <Button size="sm" onClick={onBuy} disabled={!canBuy || busy !== null} title={canBuy ? undefined : "Payments not set up yet"}>
+          {busy === "pay" ? "Working…" : paid ? "Download PDF" : `Download · ${formatINR(DESIGN_PRICE_PAISE)}`}
+        </Button>
       </header>
 
+      {status && (
+        <div className="px-4 pt-3 sm:px-6">
+          <Alert tone={status.tone}>{status.text}</Alert>
+        </div>
+      )}
+
       <div className="flex flex-1 flex-wrap">
-        <aside className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-6 border-r border-line p-6">
+        <aside className="flex w-full flex-col gap-6 border-line p-6 md:max-w-[300px] md:flex-[1_1_240px] md:border-r">
+          <div>
+            <p className="mb-1 text-xs text-muted">Box style</p>
+            <p className="text-[15px] font-medium">Tuck end <span className="text-sm font-normal text-muted">· more styles soon</span></p>
+          </div>
           <div>
             <p className="mb-1 text-xs text-muted">Product size</p>
-            <Field label="Width" value={w} onChange={setW} />
-            <Field label="Depth" value={d} onChange={setD} />
-            <Field label="Height" value={h} onChange={setH} />
+            <NumField label="Width" value={design.width} onChange={(v) => set("width", v)} disabled={paid} />
+            <NumField label="Depth" value={design.depth} onChange={(v) => set("depth", v)} disabled={paid} />
+            <NumField label="Height" value={design.height} onChange={(v) => set("height", v)} disabled={paid} />
+            {paid && <p className="mt-2 text-xs text-muted">Paid designs keep their size. Create a new box for another size.</p>}
             <label className="flex min-h-11 items-center justify-between text-sm">
               Hold product tight
-              <input type="checkbox" checked={tight} onChange={(e) => setTight(e.target.checked)} className="size-[18px] accent-ink" />
+              <input type="checkbox" checked={design.tight} onChange={(e) => set("tight", e.target.checked)} className="size-[18px] accent-ink" />
             </label>
           </div>
-          {tight && (
+          {design.tight && (
             <div>
-              <p className="mb-1 text-xs text-muted">Bottle details (for the top collar)</p>
-              <Field label="Shoulder height" value={shoulder} onChange={setShoulder} />
-              <Field label="Cap size" value={cap} onChange={setCap} />
+              <p className="mb-1 text-xs text-muted">Bottle details (top collar)</p>
+              <NumField label="Shoulder height" value={design.shoulder} onChange={(v) => set("shoulder", v)} />
+              <NumField label="Cap size" value={design.cap} onChange={(v) => set("cap", v)} />
             </div>
           )}
           <div>
@@ -126,31 +297,30 @@ export function Editor() {
             <div className="flex flex-wrap gap-1.5 text-[13px]">
               {SHEETS.map((s) => {
                 const ok = pieces.length > 0 && pieces.every((p) => fits(p, s).ok);
-                const active = sheet?.id === s.id;
                 return (
                   <button
                     key={s.id}
                     type="button"
                     disabled={!ok}
-                    onClick={() => setSheetId(s.id)}
-                    className={`rounded-full px-3 py-1.5 ${active ? "bg-ink text-white" : "border border-[#dcdcdc]"} disabled:border-line disabled:text-[#9a9a9a]`}
+                    onClick={() => set("sheetId", s.id)}
+                    className={`min-h-9 rounded-full px-3 ${sheet?.id === s.id ? "bg-ink text-white" : "border border-[#dcdcdc]"} disabled:border-line disabled:text-[#9a9a9a]`}
                   >
                     {s.label}
                   </button>
                 );
               })}
             </div>
-            {!autoSheet && pieces.length > 0 && <p className="mt-2 text-xs text-accent">Too big for these sheets.</p>}
+            {!auto && pieces.length > 0 && <p className="mt-2 text-xs text-[#8a1c0e]">Too big for these sheets. Try a smaller size.</p>}
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-[999_1_560px] flex-col items-center justify-center gap-6 bg-surface p-8">
-          {"error" in result ? (
+        <section aria-label="Preview" className="order-first flex min-w-0 flex-[999_1_480px] md:order-none flex-col items-center justify-center gap-6 bg-surface p-6 sm:p-8">
+          {result.error || !result.box ? (
             <p className="text-sm text-muted">{result.error}</p>
           ) : (
             <>
-              <Dieline piece={result.box.piece} brand={brand} className="w-full max-w-[520px]" />
-              <p className="text-[13px] text-muted">
+              <Dieline piece={result.box.piece} art={{ brand: design.brand, line2: design.line2, logoUrl }} className="w-full max-w-[520px]" />
+              <p className="text-center text-[13px] text-muted">
                 Box inside {result.box.inner.width} × {result.box.inner.depth} × {result.box.inner.height} mm · Solid = cut · Dashed = fold
               </p>
               {pieces.length > 1 && (
@@ -165,22 +335,32 @@ export function Editor() {
               )}
             </>
           )}
-        </main>
+        </section>
 
-        <aside className="flex max-w-[320px] flex-[1_1_260px] flex-col gap-5 border-l border-line p-6">
-          <p className="text-sm font-semibold">Front</p>
-          <button type="button" disabled className="h-11 rounded-full border border-dashed border-[#bdbdbd] text-sm font-medium text-muted">
-            Upload logo · soon
-          </button>
+        <aside className="flex w-full flex-col gap-5 border-line p-6 md:max-w-[320px] md:flex-[1_1_260px] md:border-l">
+          <p className="text-sm font-semibold">Front panel</p>
+          <label className="flex h-11 cursor-pointer items-center justify-center rounded-full border border-dashed border-[#bdbdbd] text-sm font-medium focus-within:ring-2 focus-within:ring-ink">
+            {logoUrl ? "Change logo" : "Upload logo"}
+            <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => onLogo(e.target.files?.[0])} />
+          </label>
+          {logoUrl && (
+            <button type="button" onClick={() => { setLogoFile(null); setLogoUrl(null); setLogoPath(null); }} className="-mt-3 text-left text-xs text-muted underline">
+              Remove logo
+            </button>
+          )}
           <label className="flex flex-col gap-1.5 text-xs text-muted">
             Brand name
-            <input
-              value={brand}
-              maxLength={24}
-              onChange={(e) => setBrand(e.target.value.toUpperCase())}
-              className="h-10 rounded-lg border border-[#dcdcdc] px-3 text-sm font-medium text-ink"
-            />
+            <input value={design.brand} maxLength={24} onChange={(e) => set("brand", e.target.value.toUpperCase())} className="h-10 rounded-lg border border-[#dcdcdc] px-3 text-sm font-medium text-ink" />
           </label>
+          <label className="flex flex-col gap-1.5 text-xs text-muted">
+            Second line
+            <input value={design.line2} maxLength={40} onChange={(e) => set("line2", e.target.value)} className="h-10 rounded-lg border border-[#dcdcdc] px-3 text-sm font-medium text-ink" />
+          </label>
+          <div className="mt-auto rounded-xl bg-surface p-4 text-xs leading-relaxed text-muted">
+            <strong className="text-ink">Free test PDF</strong> has a watermark. Print on plain paper and fold to check the fit.
+            <br />
+            <strong className="text-ink">Print-ready PDF ({formatINR(DESIGN_PRICE_PAISE)})</strong> is clean, with inserts and a GST invoice.
+          </div>
         </aside>
       </div>
     </div>

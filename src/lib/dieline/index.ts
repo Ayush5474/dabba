@@ -3,4 +3,4 @@ export { tuckEnd } from "./tuckEnd";
 export { tableInsert, bottleInserts } from "./inserts";
 export { SHEETS, fits, smallestSheet } from "./sheets";
 export { pieceToSvg } from "./svg";
-export { piecesToPdf } from "./pdf";
+export { piecesToPdf, type Artwork } from "./pdf";

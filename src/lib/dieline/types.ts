@@ -22,6 +22,15 @@ export interface Piece {
   cut: Polyline[];
   fold: Polyline[];
   labels: Label[];
+  /** Named printable areas, e.g. "front" (y-down, mm). */
+  regions?: Record<string, Rect>;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface ProductSize {

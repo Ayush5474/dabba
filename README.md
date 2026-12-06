@@ -1,53 +1,53 @@
 # dabba
 
-**Your box, ready to print.** Enter a product size, add your logo, download a print-ready box PDF with every cut and fold worked out — then print it at any local shop.
+**Your box, ready to print.** Enter a product size, add your logo, get a print-ready box PDF with every cut and fold worked out, and print it at any local shop.
 
-India-first packaging design tool for small brands, designers and print shops. Prices in INR, UPI payments.
+India-first packaging design for small brands, designers and print shops. Prices in INR, UPI payments. Website + Android + iPhone app.
 
-## What works today
-- **Box engine** (`src/lib/dieline`) — reverse tuck-end box from any product size, plus bottle inserts (base platform + top collar) so glass bottles don't move.
-- **Sheet fit check** — A4, A3, 12×18", 13×19" with an 8 mm printer margin.
-- **True-scale vector PDF** — cut lines solid, fold lines dashed, 100 mm scale bar, optional "TEST PRINT" watermark.
-- **Website** — landing page (`/`) and box editor (`/create`) with live preview and free test-PDF download.
+**➡️ To go live, follow [SETUP.md](SETUP.md).**
 
-## Run it
+## User flow
+1. **Try**: `/create` → enter size, logo, brand → live preview → free watermarked **Test PDF**. No login.
+2. **Buy**: **Download · ₹149** → log in / register → **email verification** → Razorpay (UPI, cards, netbanking) → clean print-ready PDF.
+3. **Come back**: **My designs** (re-download paid PDFs, edit drafts) · **Account** (profile, purchases, password, log out, delete account).
+4. **App**: `/app` explains the app's benefits, links to Google Play / App Store, or installs from the browser today. Prefer the website? Everything works there too.
+
+## Pages
+| Area | Routes |
+|---|---|
+| Marketing | `/`, `/pricing`, `/app`, `/faq`, `/printers`, `/contact` |
+| Tool | `/create` |
+| Auth | `/register`, `/login`, `/verify-email`, `/forgot-password`, `/reset-password`, `/auth/confirm`, `/auth-error` |
+| Signed in | `/designs`, `/account` |
+| Legal (Razorpay & store requirements) | `/terms`, `/privacy`, `/refund-policy`, `/delivery-policy` |
+| API | `/api/payments/{order,verify,webhook}`, `/api/designs/[id]/pdf`, `/api/account/delete` |
+
+## How it's built
+- **Next.js 16** (App Router, `src/proxy.ts` guards signed-in pages) + **Tailwind**
+- **Box engine** `src/lib/dieline`: pure TypeScript geometry → SVG preview + true-scale vector PDF (pdf-lib)
+- **Supabase**: auth with email verification, Postgres with row-level security, private logo storage (`supabase/migrations`)
+- **Razorpay**: orders + signature verification + webhook; paid PDFs are generated on the server only for the owner of a paid design
+- **Capacitor** (`android/`, `ios/`): native app shell for both stores, with native share sheet for PDFs
+- **PWA** manifest so phones can install it from the browser
+
+Without keys the site runs in "setup mode": the tool and test PDFs work, while login and payment show a setup notice.
+
+## Develop
 ```bash
 npm install
-npm run dev      # http://localhost:3000
-npm test         # box-engine unit tests
-npm run build
+cp .env.example .env.local   # fill in keys (optional for the tool)
+npm run dev                  # http://localhost:3000
+npm test                     # box-engine tests
+npm run lint && npm run build
 ```
-
-## Project structure
-```
-src/
-  app/
-    page.tsx            landing page
-    create/Editor.tsx   box editor (client)
-  components/           Logo, Dieline preview
-  lib/dieline/          box engine — no UI code
-    tuckEnd.ts          reverse tuck-end geometry
-    inserts.ts          base platform + top collar
-    sheets.ts           sheet sizes + fit check
-    pdf.ts              print-ready PDF (pdf-lib)
-    svg.ts              SVG export
-docs/                   product notes
-```
-
-## Stack
-Next.js + React + TypeScript + Tailwind · pdf-lib · Vitest.
-Planned: Supabase (login, saved designs), Razorpay (UPI payments), mobile app (React Native / PWA).
 
 ## Roadmap
-- [x] Tuck-end box + inserts engine, PDF export
-- [x] Landing page + editor with test PDF
-- [ ] Logo upload and placement on each side
-- [ ] More box styles: mailer, two-piece lid, sleeve, straight tuck
-- [ ] Login (phone OTP / Google) and "My designs"
-- [ ] Razorpay payment → clean PDF + GST invoice
+- [x] Tuck-end box + bottle inserts, sheet fit, PDF
+- [x] Accounts, email verification, saved designs, logo upload
+- [x] Razorpay payment → clean PDF
+- [x] Android & iOS app shell, PWA
+- [ ] More box styles: mailer, lid box, sleeve
 - [ ] 3D fold preview
-- [ ] Mobile app
+- [ ] Push notifications, offline designs in the app
+- [ ] Unlimited plan (subscriptions), GST invoices
 - [ ] "Send to a printer near me"
-
-## Print tips
-Print at **100% / Actual size** (never "fit to page") and check the 100 mm bar. Box: 350 GSM board. Inserts: 400 GSM. Always test-fold on plain paper first.

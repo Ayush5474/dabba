@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">dabba</string>
+    <string name="title_activity_main">dabba</string>
+    <string name="package_name">in.dabba.app</string>
+    <string name="custom_url_scheme">in.dabba.app</string>
+</resources>

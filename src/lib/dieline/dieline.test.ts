@@ -61,3 +61,25 @@ describe("sheets + pdf", () => {
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
   });
 });
+
+describe("artwork", () => {
+  it("exposes the front panel region", () => {
+    const { piece } = tuckEnd(perfume);
+    expect(piece.regions?.front).toEqual({ x: 15, y: 56, w: 61, h: 116 });
+  });
+
+  it("draws brand text and a logo", async () => {
+    const { piece } = tuckEnd(perfume);
+    // 1×1 transparent PNG
+    const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="), (c) => c.charCodeAt(0));
+    const bytes = await piecesToPdf([piece], { sheet: SHEETS[1], artwork: { brand: "ROSE", line2: "50 ml", logo: { bytes: png, type: "png" } } });
+    expect(bytes.length).toBeGreaterThan(1000);
+  });
+
+  it("rotates a long box onto a sheet", async () => {
+    const { piece } = tuckEnd({ width: 120, depth: 20, height: 100 });
+    expect(fits(piece, SHEETS[1]).rotate).toBe(true);
+    const bytes = await piecesToPdf([piece], { sheet: SHEETS[1], artwork: { brand: "TALL" } });
+    expect(bytes.length).toBeGreaterThan(1000);
+  });
+});
