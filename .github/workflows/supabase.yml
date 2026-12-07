@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
 jobs:
   deploy:
+    # Skipped until Supabase is set up (add the SUPABASE_PROJECT_REF variable to turn it on).
+    if: ${{ vars.SUPABASE_PROJECT_REF != '' }}
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
