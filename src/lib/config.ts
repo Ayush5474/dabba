@@ -16,3 +16,9 @@ export const isPaymentConfigured = Boolean(RAZORPAY_KEY_ID);
 /** Price of one print-ready design, in paise (₹149). */
 export const DESIGN_PRICE_PAISE = 14900;
 export const formatINR = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+
+/** Base path when hosted in a sub-folder (GitHub Pages: "/dabba"). */
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+/** Absolute URL of a page on this site, for email links (uses the current origin in the browser). */
+export const pageUrl = (path: string) =>
+  `${typeof window === "undefined" ? SITE_URL : window.location.origin}${BASE_PATH}${path}`;

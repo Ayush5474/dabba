@@ -8,6 +8,8 @@ import { DRAFT_KEY, cleanDesign } from "@/lib/design";
 import { isAuthConfigured } from "@/lib/config";
 import { useBrowserValue } from "@/lib/useBrowser";
 import { savePdf } from "@/lib/savePdf";
+import { getPaidPdf } from "@/lib/api";
+import { RequireAuth } from "@/components/RequireAuth";
 
 interface Row {
   id: string;
@@ -18,6 +20,14 @@ interface Row {
 }
 
 export default function DesignsPage() {
+  return (
+    <RequireAuth>
+      <Designs />
+    </RequireAuth>
+  );
+}
+
+function Designs() {
   const [rows, setRows] = useState<Row[] | null>(isAuthConfigured ? null : []);
   const [error, setError] = useState<string | null>(null);
   const hasDraft = useBrowserValue(() => {
@@ -38,10 +48,12 @@ export default function DesignsPage() {
   }, []);
 
   async function downloadPdf(r: Row) {
-    const res = await fetch(`/api/designs/${r.id}/pdf`);
-    if (!res.ok) return setError((await res.json()).error ?? "Download failed");
-    const p = cleanDesign(r.params);
-    await savePdf(await res.blob(), `dabba-${p.width}x${p.depth}x${p.height}.pdf`);
+    try {
+      const p = cleanDesign(r.params);
+      await savePdf(await getPaidPdf(r.id), `dabba-${p.width}x${p.depth}x${p.height}.pdf`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   async function remove(id: string) {

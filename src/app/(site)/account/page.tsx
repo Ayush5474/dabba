@@ -7,6 +7,8 @@ import { Alert, Button, Container, Input } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase/client";
 import { useUser } from "@/lib/useUser";
 import { formatINR } from "@/lib/config";
+import { callFunction } from "@/lib/api";
+import { RequireAuth } from "@/components/RequireAuth";
 
 interface Payment {
   id: string;
@@ -17,6 +19,14 @@ interface Payment {
 }
 
 export default function AccountPage() {
+  return (
+    <RequireAuth>
+      <Account />
+    </RequireAuth>
+  );
+}
+
+function Account() {
   const router = useRouter();
   const { user } = useUser();
   const [name, setName] = useState("");
@@ -49,8 +59,11 @@ export default function AccountPage() {
 
   async function deleteAccount() {
     if (!confirm("Delete your account, designs and logos permanently? Paid PDFs can't be downloaded again.")) return;
-    const res = await fetch("/api/account/delete", { method: "POST" });
-    if (!res.ok) return setMsg({ tone: "error", text: (await res.json()).error });
+    try {
+      await callFunction("delete-account", {});
+    } catch (e) {
+      return setMsg({ tone: "error", text: (e as Error).message });
+    }
     await getSupabase()?.auth.signOut();
     router.replace("/?deleted=1");
   }

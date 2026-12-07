@@ -1,6 +1,7 @@
 "use client";
 
 import { RAZORPAY_KEY_ID } from "@/lib/config";
+import { callFunction } from "@/lib/api";
 
 interface RazorpayResponse {
   razorpay_order_id: string;
@@ -27,14 +28,15 @@ function loadScript(): Promise<void> {
 
 /** Opens Razorpay checkout for a design; resolves once the server has verified the payment. */
 export async function payForDesign(designId: string, description: string): Promise<void> {
-  const res = await fetch("/api/payments/order", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ designId }),
-  });
-  const order = await res.json();
-  if (res.status === 409) return; // already paid
-  if (!res.ok) throw new Error(order.error ?? "Could not start payment");
+  const order = await callFunction<{
+    alreadyPaid?: boolean;
+    orderId: string;
+    amount: number;
+    currency: string;
+    email: string;
+    name: string;
+  }>("create-order", { designId });
+  if (order.alreadyPaid) return;
 
   await loadScript();
   return new Promise((resolve, reject) => {
@@ -49,13 +51,12 @@ export async function payForDesign(designId: string, description: string): Promi
       theme: { color: "#111111" },
       modal: { ondismiss: () => reject(new Error("Payment cancelled")) },
       handler: async (r: RazorpayResponse) => {
-        const v = await fetch("/api/payments/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(r),
-        });
-        if (v.ok) resolve();
-        else reject(new Error((await v.json()).error ?? "Payment could not be verified"));
+        try {
+          await callFunction("verify-payment", r);
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
       },
     });
     rzp.on("payment.failed", () => reject(new Error("Payment failed. No money was taken, or it will be refunded automatically.")));

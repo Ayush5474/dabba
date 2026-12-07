@@ -1,84 +1,87 @@
-# Setup & launch guide
+# Setup & launch guide (GitHub hosting, same as Cashlytix)
 
-Takes about 30–45 minutes the first time. Everything below is free to start except the app-store accounts.
+| Part | Where it runs | Cost |
+|---|---|---|
+| Website + web app | **GitHub Pages**, auto-deployed on every push to `main` | Free (public repo) |
+| Android app (test APK) | **GitHub Actions** builds it, publishes it as a **GitHub Release** | Free |
+| Login, email verification, database, logos | **Supabase** | Free tier |
+| Payments + paid PDF | **Supabase Edge Functions**, auto-deployed by GitHub Actions | Free tier |
 
-## 1. Supabase — accounts, email verification, database (10 min)
+Your links once it's set up:
+- Website / web app: **https://ayush5474.github.io/dabba/**
+- Android APK: **https://github.com/Ayush5474/dabba/releases**
 
-1. Create a free project at **supabase.com** (region: Mumbai `ap-south-1`).
-2. **SQL Editor → New query** → paste all of `supabase/migrations/0001_init.sql` → **Run**.
-   This creates `profiles`, `designs`, `payments`, the private `logos` bucket and all security rules.
-3. **Authentication → Sign In / Providers → Email**: keep **Confirm email** ON.
-4. **Authentication → URL Configuration**
-   - Site URL: `https://your-domain.in` (your Vercel URL at first)
-   - Redirect URLs: add `https://your-domain.in/**` and `http://localhost:3000/**`
-5. **Authentication → Emails → Templates**: in **Confirm signup** and **Reset password**, change the link to:
-   ```
-   {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}
-   ```
-   (For Reset password use `type=recovery&next=/reset-password`.)
-6. **Emails → SMTP**: Supabase's built-in email is for testing only (a few emails per hour).
-   Before launch, connect a sender like Resend, Brevo or Amazon SES so verification emails arrive reliably.
-7. **Project Settings → API Keys**: copy the publishable key and the secret key into your env vars.
+---
 
-## 2. Razorpay — payments (15 min + KYC)
+## Step 1: Make the repo public & turn on Pages (2 min)
+GitHub Pages is free only for public repos (private needs GitHub Pro, $4/month). No passwords or secret keys are in the code; they live in GitHub Secrets and Supabase.
 
-1. Sign up at **razorpay.com** and complete KYC (PAN, bank account, business details).
-   Razorpay checks that your site has Terms, Privacy, Refund, Delivery and Contact pages: they're already built (fill in the `[BUSINESS NAME]` placeholders first).
-2. Start in **Test mode** → Settings → API Keys → generate → copy Key ID and Secret.
-3. **Webhooks** → Add: URL `https://your-domain.in/api/payments/webhook`, events `payment.captured` and `order.paid`, set a secret → copy it.
-4. After testing, switch to **Live mode** and replace the keys.
+1. Repo → **Settings → General → Danger Zone → Change visibility → Public**.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
-Test card in test mode: any card from Razorpay's test-card docs; test UPI ID `success@razorpay`.
+## Step 2: Supabase (10 min)
+1. **supabase.com** → New project (region Mumbai).
+2. **SQL Editor** → paste all of `supabase/migrations/0001_init.sql` → **Run**.
+3. **Authentication → URL Configuration**
+   - Site URL: `https://ayush5474.github.io/dabba/`
+   - Redirect URLs: `https://ayush5474.github.io/dabba/**` and `http://localhost:3000/**`
+4. **Authentication → Emails → Templates**
+   - *Confirm signup* link → `{{ .SiteURL }}auth/confirm/?token_hash={{ .TokenHash }}&type=email&next=/designs/`
+   - *Reset password* link → `{{ .SiteURL }}auth/confirm/?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password/`
+5. Keep **Confirm email** ON (Authentication → Sign In / Providers → Email).
+6. Before launch: **Emails → SMTP** → connect Resend / Brevo (built-in email only sends a few per hour).
+7. Note these (Project Settings): **Project URL**, **publishable key**, **project ref** (the `xxxx` in `xxxx.supabase.co`).
+8. **Account → Access Tokens** → generate one (lets GitHub deploy the functions).
 
-## 3. Deploy the website — Vercel (5 min)
+## Step 3: Razorpay (15 min + KYC)
+1. **razorpay.com** → sign up → KYC. Fill the `[BUSINESS NAME]`, `[ADDRESS]` placeholders in the legal pages first (Razorpay checks them).
+2. Test mode → **API Keys** → copy Key ID + Secret.
+3. **Webhooks** → URL `https://<project-ref>.supabase.co/functions/v1/razorpay-webhook`, events `payment.captured` + `order.paid`, set a secret.
 
-1. **vercel.com** → sign in with GitHub → **Add New → Project** → import `Ayush5474/dabba`.
-2. Add every variable from `.env.example` (Settings → Environment Variables).
-3. **Deploy**. Your live link: `https://dabba-<something>.vercel.app`.
-4. Optional: Settings → Domains → add your own domain, then update `NEXT_PUBLIC_SITE_URL` and the Supabase Site URL.
+## Step 4: Add keys to GitHub (5 min)
+Repo → **Settings → Secrets and variables → Actions**
 
-Vercel's free Hobby plan is for non-commercial use: switch to Pro ($20/month) when you start taking real payments.
+**Variables** tab (public values):
+| Name | Value |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable key |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | `rzp_test_…` |
+| `SUPABASE_PROJECT_REF` | project ref |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | your support email |
 
-## 4. Test the whole flow
+**Secrets** tab (private):
+| Name | Value |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | from step 2.8 |
+| `RAZORPAY_KEY_SECRET` | Razorpay secret |
+| `RAZORPAY_WEBHOOK_SECRET` | webhook secret |
 
-1. Home → **Create a box** → change size → **Test PDF** (free, watermarked).
-2. **Download · ₹149** → asked to log in → **Create account** → verify email from inbox.
-3. Back on the editor → **Download** → Razorpay (test mode) → pay → clean PDF downloads.
-4. **My designs** shows it as Paid → download again.
-5. **Account** → change name, log out, forgot password, delete account.
+## Step 5: Deploy (1 click)
+Repo → **Actions**:
+1. **Deploy Supabase functions** → Run workflow.
+2. **Deploy website to GitHub Pages** → Run workflow → open **https://ayush5474.github.io/dabba/** when it's green.
 
-## 5. Mobile apps — Google Play & App Store
+After this, every push to `main` redeploys both automatically.
 
-The app (`android/`, `ios/`) is a native shell around the live website with native extras: PDFs open in the phone's share sheet (WhatsApp the print shop, save to Files, print), no "get the app" banner, and an offline screen.
+## Step 6: Android app (like Cashlytix)
+- **Actions → Android APK → Run workflow**: the APK is attached to the run (Artifacts).
+- Or push to the `release` branch: the APK is published on the **Releases** page, so anyone can download it to their phone.
+The app opens the live website with native extras (share PDFs to WhatsApp/printer, offline screen, no "get the app" banner).
 
-**Before building**: set `CAP_SERVER_URL` to your live site, then run:
-```bash
-npm install
-npx @capacitor/assets generate --iconBackgroundColor '#ffffff'   # app icons + splash from /assets
-CAP_SERVER_URL=https://your-domain.in npx cap sync
-```
+## Step 7: Test the full flow
+1. Website → **Create a box** → **Test PDF** (free).
+2. **Download · ₹149** → register → verify email → pay with test UPI `success@razorpay` → clean PDF.
+3. **My designs** shows Paid → download again. **Account** → name, purchases, log out, delete account.
 
-### Android → Google Play
-1. Install **Android Studio**, then `npx cap open android`.
-2. Build → Generate Signed App Bundle (.aab). Keep the keystore file safe: you need it for every update.
-3. **play.google.com/console**: create a developer account ($25 one-time, identity check).
-4. Create app → fill store listing, privacy policy URL (`/privacy`), data-safety form, content rating.
-5. New personal accounts must run a **closed test with at least 12 testers for 14 days** before going public.
-6. Upload the .aab → submit for review.
+---
 
-### iPhone → App Store
-1. Needs a **Mac with Xcode** and an **Apple Developer account** ($99/year).
-2. `npx cap open ios` → set Team and bundle ID `in.dabba.app` → Product → Archive → upload.
-3. **App Store Connect**: listing, screenshots, privacy details, account-deletion info (built in: Account → Delete).
-4. Apple can reject apps that look like "just a website". The share-sheet PDF export helps; adding push notifications or offline saved designs before submitting makes approval more likely.
+## Later: app stores
+**Google Play** ($25 one-time): Android Studio → `npx cap open android` → signed `.aab` → Play Console. New personal accounts need a 12-tester, 14-day closed test first.
+**App Store** ($99/year, needs a Mac): `npx cap open ios` → Archive → App Store Connect. Apple may reject apps that only show a website; push notifications or offline designs help.
+When live, add `NEXT_PUBLIC_PLAY_STORE_URL` / `NEXT_PUBLIC_APP_STORE_URL` as GitHub variables → the badges on `/app` become download buttons.
 
-When each app is live, add its link to `NEXT_PUBLIC_PLAY_STORE_URL` / `NEXT_PUBLIC_APP_STORE_URL` and redeploy: the badges on `/app` turn into real download buttons.
-
-### Install on a phone today (no store needed)
-Open the live site on the phone → Android Chrome menu → **Install app**, or iPhone Safari → Share → **Add to Home Screen**.
-
-## 6. Before you launch
-- Fill `[BUSINESS NAME]`, `[ADDRESS]`, `[DATE]` etc. in `src/app/(site)/{terms,privacy,contact,refund-policy,delivery-policy}` and have a lawyer review them.
-- Custom SMTP for emails (step 1.6).
-- GST registration if required, and invoices (Razorpay can email them, or add an invoicing tool).
-- Razorpay Live keys + Vercel Pro.
+## Good to know
+- **GitHub Pages is meant for projects, not online shops.** Its terms say it shouldn't be used mainly for commercial transactions. It's fine for building, testing and early users. When real sales start, move the same build to **Cloudflare Pages** (free, allows commercial use) or Vercel: just point it at this repo.
+- Custom domain: Settings → Pages → Custom domain. The base path switches to `/` automatically.
+- Legal pages are templates: fill the placeholders and have a lawyer review them.

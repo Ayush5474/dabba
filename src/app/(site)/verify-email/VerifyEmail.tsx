@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AuthCard, safeNext } from "@/components/AuthCard";
 import { Alert, Button } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase/client";
+import { pageUrl } from "@/lib/config";
 
 export function VerifyEmail() {
   const params = useSearchParams();
@@ -26,7 +27,7 @@ export function VerifyEmail() {
     const { error } = await supabase.auth.resend({
       type: "signup",
       email,
-      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}` },
+      options: { emailRedirectTo: pageUrl(`/auth/confirm/?next=${encodeURIComponent(next)}`) },
     });
     setMsg(error ? { tone: "error", text: error.message } : { tone: "success", text: "Sent again. Check your inbox." });
     setCooldown(60);

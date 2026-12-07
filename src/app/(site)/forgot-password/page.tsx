@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { AuthCard } from "@/components/AuthCard";
 import { Alert, Button, Input } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase/client";
+import { pageUrl } from "@/lib/config";
 
 export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
@@ -17,7 +18,7 @@ export default function ForgotPasswordPage() {
     setBusy(true);
     const email = String(new FormData(e.currentTarget).get("email")).trim();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/confirm?next=/reset-password`,
+      redirectTo: pageUrl("/auth/confirm/?next=/reset-password/"),
     });
     setBusy(false);
     if (error) setError(error.message);

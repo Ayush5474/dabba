@@ -1,0 +1,35 @@
+name: Deploy Supabase functions
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/**", "src/lib/**"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:functions # same box engine as the website
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Set Razorpay secrets
+        run: >
+          supabase secrets set --project-ref "$PROJECT_REF"
+          RAZORPAY_KEY_ID="${{ vars.NEXT_PUBLIC_RAZORPAY_KEY_ID }}"
+          RAZORPAY_KEY_SECRET="${{ secrets.RAZORPAY_KEY_SECRET }}"
+          RAZORPAY_WEBHOOK_SECRET="${{ secrets.RAZORPAY_WEBHOOK_SECRET }}"
+      - name: Deploy functions
+        run: |
+          for f in create-order verify-payment design-pdf delete-account; do
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --use-api
+          done
+          supabase functions deploy razorpay-webhook --project-ref "$PROJECT_REF" --use-api --no-verify-jwt

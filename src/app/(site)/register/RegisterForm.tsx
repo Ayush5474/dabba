@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AuthCard, safeNext } from "@/components/AuthCard";
+import { GuestOnly } from "@/components/RequireAuth";
 import { Alert, Button, Input } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase/client";
+import { pageUrl } from "@/lib/config";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -31,7 +33,7 @@ export function RegisterForm() {
       password,
       options: {
         data: { full_name: String(form.get("name")).trim() },
-        emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
+        emailRedirectTo: pageUrl(`/auth/confirm/?next=${encodeURIComponent(next)}`),
       },
     });
     setBusy(false);
@@ -46,6 +48,7 @@ export function RegisterForm() {
   }
 
   return (
+    <GuestOnly next={next}>
     <AuthCard
       title="Create your account"
       subtitle={<>Already have one? <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-medium text-ink underline">Log in</Link></>}
@@ -66,5 +69,6 @@ export function RegisterForm() {
         <Button type="submit" disabled={busy}>{busy ? "Creating account…" : "Create account"}</Button>
       </form>
     </AuthCard>
+    </GuestOnly>
   );
 }

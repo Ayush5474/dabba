@@ -1,0 +1,40 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [release]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: App icons and splash from /assets
+        run: npx --yes @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
+      - name: Sync app (loads the live website)
+        run: npx cap sync android
+        env:
+          CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL || 'https://ayush5474.github.io/dabba/' }}
+      - name: Build APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk dabba-build-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dabba-apk
+          path: dabba-*.apk
+      - name: Publish a release with the APK
+        if: github.ref == 'refs/heads/release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" dabba-*.apk --target "${{ github.sha }}" --title "dabba test build ${{ github.run_number }}" --notes "Android test build. Download the APK on your phone and install it (allow installs from this source)."

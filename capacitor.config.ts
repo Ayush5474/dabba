@@ -10,7 +10,7 @@ const config: CapacitorConfig = {
   appName: "dabba",
   webDir: "mobile/www", // offline fallback page
   server: {
-    url: process.env.CAP_SERVER_URL ?? "https://dabba.vercel.app",
+    url: process.env.CAP_SERVER_URL ?? "https://ayush5474.github.io/dabba/",
     errorPath: "index.html",
   },
   appendUserAgent: "dabba-app",

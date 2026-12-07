@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AuthCard, safeNext } from "@/components/AuthCard";
+import { GuestOnly } from "@/components/RequireAuth";
 import { Alert, Button, Input } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase/client";
 
@@ -36,6 +37,7 @@ export function LoginForm() {
   }
 
   return (
+    <GuestOnly next={next}>
     <AuthCard
       title="Log in"
       subtitle={<>New here? <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-medium text-ink underline">Create an account</Link></>}
@@ -56,5 +58,6 @@ export function LoginForm() {
         <Button type="submit" disabled={busy}>{busy ? "Logging in…" : "Log in"}</Button>
       </form>
     </AuthCard>
+    </GuestOnly>
   );
 }

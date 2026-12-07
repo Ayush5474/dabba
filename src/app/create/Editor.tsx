@@ -13,6 +13,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { useUser } from "@/lib/useUser";
 import { payForDesign } from "@/lib/checkout";
 import { savePdf } from "@/lib/savePdf";
+import { getPaidPdf } from "@/lib/api";
 
 type Status = { tone: "info" | "error" | "success"; text: string } | null;
 
@@ -215,9 +216,7 @@ export function Editor() {
         await payForDesign(id, designTitle(design));
         setPaid(true);
       }
-      const res = await fetch(`/api/designs/${id}/pdf`);
-      if (!res.ok) throw new Error((await res.json()).error ?? "Download failed");
-      await download(await res.blob(), `${fileName}.pdf`);
+      await download(await getPaidPdf(id), `${fileName}.pdf`);
       setStatus({ tone: "success", text: "Paid. Your print-ready PDF is downloading. It's also in My designs." });
     } catch (e) {
       const msg = (e as Error).message;

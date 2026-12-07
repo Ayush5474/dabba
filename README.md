@@ -4,7 +4,10 @@
 
 India-first packaging design for small brands, designers and print shops. Prices in INR, UPI payments. Website + Android + iPhone app.
 
-**➡️ To go live, follow [SETUP.md](SETUP.md).**
+**➡️ To go live, follow [SETUP.md](SETUP.md).** Hosted like Cashlytix: website on GitHub Pages, Android APK on GitHub Releases.
+
+- Website / web app: https://ayush5474.github.io/dabba/
+- Android APK: https://github.com/Ayush5474/dabba/releases
 
 ## User flow
 1. **Try**: `/create` → enter size, logo, brand → live preview → free watermarked **Test PDF**. No login.
@@ -20,13 +23,14 @@ India-first packaging design for small brands, designers and print shops. Prices
 | Auth | `/register`, `/login`, `/verify-email`, `/forgot-password`, `/reset-password`, `/auth/confirm`, `/auth-error` |
 | Signed in | `/designs`, `/account` |
 | Legal (Razorpay & store requirements) | `/terms`, `/privacy`, `/refund-policy`, `/delivery-policy` |
-| API | `/api/payments/{order,verify,webhook}`, `/api/designs/[id]/pdf`, `/api/account/delete` |
+| Edge Functions (`supabase/functions`) | `create-order`, `verify-payment`, `razorpay-webhook`, `design-pdf`, `delete-account` |
 
 ## How it's built
-- **Next.js 16** (App Router, `src/proxy.ts` guards signed-in pages) + **Tailwind**
+- **Next.js 16** static export (`out/`) for GitHub Pages + **Tailwind**
 - **Box engine** `src/lib/dieline`: pure TypeScript geometry → SVG preview + true-scale vector PDF (pdf-lib)
 - **Supabase**: auth with email verification, Postgres with row-level security, private logo storage (`supabase/migrations`)
-- **Razorpay**: orders + signature verification + webhook; paid PDFs are generated on the server only for the owner of a paid design
+- **Razorpay** via Supabase Edge Functions: orders, signature verification, webhook; paid PDFs are generated server-side only for the owner of a paid design (engine bundled with `npm run build:functions`)
+- **GitHub Actions**: Pages deploy, Supabase functions deploy, Android APK → Releases, CI
 - **Capacitor** (`android/`, `ios/`): native app shell for both stores, with native share sheet for PDFs
 - **PWA** manifest so phones can install it from the browser
 
