@@ -53,9 +53,13 @@ export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Ui
       return { x: (ox + px) * MM, y: pageH - (oy + py) * MM };
     };
     /** Centered text at a piece point, upright relative to the piece. */
-    const text = (str: string, at: [number, number], sizeMm: number, fnt: PDFFont, grey: number) => {
-      const size = sizeMm * MM;
-      const tw = fnt.widthOfTextAtSize(str, size);
+    const text = (str: string, at: [number, number], sizeMm: number, fnt: PDFFont, grey: number, maxWmm?: number) => {
+      let size = sizeMm * MM;
+      let tw = fnt.widthOfTextAtSize(str, size);
+      if (maxWmm && tw > maxWmm * MM) {
+        size *= (maxWmm * MM) / tw;
+        tw = maxWmm * MM;
+      }
       const p = tp(at);
       const color = rgb(grey, grey, grey);
       page.drawText(str, rot
@@ -66,9 +70,11 @@ export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Ui
     stroke(page, piece.cut, tp, rgb(0, 0, 0), 0.6);
     stroke(page, piece.fold, tp, rgb(0.1, 0.35, 0.85), 0.5, [4, 3]);
 
-    const front = piece.regions?.front;
-    const hasArt = Boolean(front && artwork && (artwork.brand || artwork.line2 || logo));
-    if (front && artwork) {
+    const artRegions = Object.entries(piece.regions ?? {})
+      .filter(([k]) => k === "front" || k.startsWith("label-"))
+      .map(([, r]) => r);
+    const hasArt = Boolean(artRegions.length && artwork && (artwork.brand || artwork.line2 || logo));
+    for (const front of artwork ? artRegions : []) {
       const cx = front.x + front.w / 2;
       if (logo) {
         const scale = Math.min((front.w * 0.6) / logo.width, (front.h * 0.3) / logo.height);
@@ -81,12 +87,13 @@ export async function piecesToPdf(pieces: Piece[], opts: PdfOptions): Promise<Ui
           ? { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y), width: lw * MM, height: lh * MM, rotate: degrees(-90) }
           : { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: lw * MM, height: lh * MM });
       }
-      if (artwork.brand) text(artwork.brand, [cx, front.y + front.h * (logo ? 0.62 : 0.48)], Math.min(front.w * 0.11, 9), bold, 0.07);
-      if (artwork.line2) text(artwork.line2, [cx, front.y + front.h * (logo ? 0.7 : 0.56)], Math.min(front.w * 0.055, 4.2), font, 0.25);
+      if (!artwork) break;
+      if (artwork.brand) text(artwork.brand, [cx, front.y + front.h * (logo ? 0.62 : 0.48)], Math.min(front.w * 0.11, 9), bold, 0.07, front.w * 0.86);
+      if (artwork.line2) text(artwork.line2, [cx, front.y + front.h * (logo ? 0.7 : 0.56)], Math.min(front.w * 0.055, 4.2), font, 0.25, front.w * 0.86);
     }
 
     for (const l of piece.labels) {
-      if (hasArt && l.text === "FRONT") continue;
+      if (hasArt && ["FRONT", "TOP"].includes(l.text)) continue;
       text(l.text, [l.x, l.y], l.size, bold, 0.6);
     }
 

@@ -83,3 +83,52 @@ describe("artwork", () => {
     expect(bytes.length).toBeGreaterThan(1000);
   });
 });
+
+import { labelSheet, lidBox, sleeve } from "./index";
+import { buildPieces, cleanDesign, designForStyle, STYLES } from "../design";
+
+describe("more styles", () => {
+  it("straight tuck puts both lids on the back panel", () => {
+    const { piece } = tuckEnd(perfume, { straight: true });
+    const labels = Object.fromEntries(piece.labels.map((l) => [l.text, l]));
+    expect(labels["TOP LID"].x).toBeCloseTo(labels["BOTTOM LID"].x, 3);
+    expect(labels["BACK"].x).toBeCloseTo(labels["TOP LID"].x, 3);
+  });
+
+  it("sleeve is a band: glue + 2W + 2D wide, product height tall", () => {
+    const { piece } = sleeve({ width: 90, depth: 30, height: 60 });
+    expect(piece.width).toBeCloseTo(12 + 2 * 92 + 2 * 32, 2);
+    expect(piece.height).toBeCloseTo(60, 2);
+  });
+
+  it("lid fits over the base", () => {
+    const { pieces, inner } = lidBox({ width: 120, depth: 120, height: 40 }, { lidHeight: 15 });
+    const [lid, base] = pieces;
+    expect(lid.regions?.front?.w).toBeGreaterThan(base.regions?.base?.w ?? Infinity);
+    expect(inner.height).toBe(41);
+    expect(base.regions?.front).toBeUndefined();
+  });
+
+  it("label sheet fills A4 with round labels", () => {
+    const p = labelSheet(50, 50, "circle", SHEETS[0]);
+    expect(Object.keys(p.regions ?? {}).length).toBe(3 * 5);
+    expect(fits(p, SHEETS[0]).ok).toBe(true);
+  });
+
+  it("every style builds, fits a sheet and makes a PDF", async () => {
+    for (const s of STYLES) {
+      const d = designForStyle(s.id);
+      const { pieces } = buildPieces(d);
+      const sheet = smallestSheet(pieces);
+      expect(sheet, s.id).not.toBeNull();
+      const bytes = await piecesToPdf(pieces, { sheet: sheet!, artwork: { brand: "HONEY & CO", line2: d.line2 } });
+      expect(bytes.length).toBeGreaterThan(1000);
+    }
+  });
+
+  it("old saved designs (no style fields) still load as tuck end", () => {
+    const d = cleanDesign({ width: 55, depth: 35, height: 115 });
+    expect(d.style).toBe("tuck-end");
+    expect(d.labelShape).toBe("circle");
+  });
+});

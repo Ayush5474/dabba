@@ -79,27 +79,29 @@ function tuckEnd(product, opts = {}) {
   const bx = sr + D;
   const sl = bx + W;
   const xe = sl + D;
+  const topLid = bx;
+  const bottomLid = opts.straight ? bx : fx;
   const b = new PieceBuilder();
   b.addCut([[fx, 0], [fx - GLUE, 5], [fx - GLUE, H - 5], [fx, H]]);
-  b.addCut([[fx, H], [sr, H]]);
-  b.addCut([[sr, H], [sr + 2, H + DUST], [sr + D - 6, H + DUST], [sr + D, H + 4], [sr + D, H]]);
-  b.addCut([[sl, H], [sl, H + 4], [sl + 6, H + DUST], [sl + D - 2, H + DUST], [sl + D, H]]);
-  b.addCut([[bx, H], [bx, H + D]]);
-  b.addCut([[bx + W, H + D], [bx + W, H]]);
-  b.addCut(tuckFlap(bx, H + D, W, TUCK, 1));
   b.addCut([[xe, 0], [xe, H]]);
-  b.addCut([[fx, 0], [fx, -D]]);
-  b.addCut([[fx + W, -D], [fx + W, 0]]);
-  b.addCut(tuckFlap(fx, -D, W, TUCK, -1));
-  b.addCut([[sr, 0], [sr, -4], [sr + 6, -DUST], [sr + D - 2, -DUST], [sr + D, 0]]);
-  b.addCut([[sl, 0], [sl + 2, -DUST], [sl + D - 2, -DUST], [sl + D, 0]]);
-  b.addCut([[bx, 0], [bx + W, 0]]);
+  for (const [y, s, lidX] of [[H, 1, topLid], [0, -1, bottomLid]]) {
+    for (const px of [fx, bx]) {
+      if (px === lidX) {
+        b.addCut([[px, y], [px, y + s * D]]);
+        b.addCut([[px + W, y + s * D], [px + W, y]]);
+        b.addCut(tuckFlap(px, y + s * D, W, TUCK, s));
+        b.addFold([[px, y], [px + W, y]]);
+        b.addFold([[px, y + s * D], [px + W, y + s * D]]);
+      } else {
+        b.addCut([[px, y], [px + W, y]]);
+      }
+    }
+    for (const x of [sr, sl]) {
+      b.addCut(dustFlap(x, y, s, D, DUST, lidX + W === x, x + D === lidX));
+      b.addFold([[x, y], [x + D, y]]);
+    }
+  }
   for (const x of [fx, sr, bx, sl]) b.addFold([[x, 0], [x, H]]);
-  b.addFold([[sr, H], [xe, H]]);
-  b.addFold([[bx, H + D], [bx + W, H + D]]);
-  b.addFold([[fx, 0], [sr + D, 0]]);
-  b.addFold([[sl, 0], [xe, 0]]);
-  b.addFold([[fx, -D], [fx + W, -D]]);
   b.addRegion("front", fx, 0, W, H);
   b.addRegion("back", bx, 0, W, H);
   b.addLabel("FRONT", fx + W / 2, H / 2, 5);
@@ -107,9 +109,14 @@ function tuckEnd(product, opts = {}) {
   b.addLabel("BACK", bx + W / 2, H / 2, 5);
   b.addLabel("SIDE", sl + D / 2, H / 2, 4);
   b.addLabel("GLUE", fx - GLUE / 2, H / 2, 2.5);
-  b.addLabel("TOP LID", bx + W / 2, H + D / 2, 3.5);
-  b.addLabel("BOTTOM LID", fx + W / 2, -D / 2, 3.5);
+  b.addLabel("TOP LID", topLid + W / 2, H + D / 2, 3.5);
+  b.addLabel("BOTTOM LID", bottomLid + W / 2, -D / 2, 3.5);
   return { piece: b.build("Box"), inner: { width: W, depth: D, height: H } };
+}
+function dustFlap(x, y, s, d, depth, lidLeft, lidRight) {
+  const left = lidLeft ? [[x, y + 4 * s], [x + 6, y + depth * s]] : [[x + 2, y + depth * s]];
+  const right = lidRight ? [[x + d - 6, y + depth * s], [x + d, y + 4 * s]] : [[x + d - 2, y + depth * s]];
+  return [[x, y], ...left, ...right, [x + d, y]];
 }
 function tuckFlap(x, y, w, t, s) {
   const r = Math.min(6, t - 1, w / 4);
@@ -192,6 +199,124 @@ function smallestSheet(pieces) {
   return SHEETS.find((s) => pieces.every((p) => fits(p, s).ok)) ?? null;
 }
 
+// src/lib/dieline/styles.ts
+function sleeve(product, opts = {}) {
+  const c = opts.clearance ?? 1;
+  const GLUE = opts.glue ?? 12;
+  const W = product.width + 2 * c;
+  const D = product.depth + 2 * c;
+  const H = product.height;
+  if ([W, D, H].some((v) => !(v > 0))) throw new Error("Size must be greater than 0");
+  const xs = [0, W, W + D, 2 * W + D, 2 * W + 2 * D];
+  const b = new PieceBuilder();
+  b.addCut([[0, 0], [-GLUE, 4], [-GLUE, H - 4], [0, H]]);
+  b.addCut([[0, H], [xs[4], H], [xs[4], 0], [0, 0]]);
+  for (const x of xs.slice(0, 4)) b.addFold([[x, 0], [x, H]]);
+  b.addRegion("front", 0, 0, W, H);
+  b.addRegion("back", xs[2], 0, W, H);
+  b.addLabel("FRONT", W / 2, H / 2, 5);
+  b.addLabel("SIDE", xs[1] + D / 2, H / 2, 4);
+  b.addLabel("BACK", xs[2] + W / 2, H / 2, 5);
+  b.addLabel("SIDE", xs[3] + D / 2, H / 2, 4);
+  b.addLabel("GLUE", -GLUE / 2, H / 2, 2.5);
+  return { piece: b.build("Sleeve"), inner: { width: W, depth: D, height: H } };
+}
+function tray(name, w, d, h, baseLabel, art = false) {
+  const f = Math.max(4, Math.min(h - 2, d / 2 - 2, 20));
+  const b = new PieceBuilder();
+  const t = Math.min(3, h / 4);
+  b.addCut(
+    [
+      [-h, 0],
+      [0, 0],
+      [-f, -t],
+      [-f, -h + t],
+      [0, -h],
+      [w, -h],
+      [w + f, -h + t],
+      [w + f, -t],
+      [w, 0],
+      [w + h, 0],
+      [w + h, d],
+      [w, d],
+      [w + f, d + t],
+      [w + f, d + h - t],
+      [w, d + h],
+      [0, d + h],
+      [-f, d + h - t],
+      [-f, d + t],
+      [0, d],
+      [-h, d]
+    ],
+    true
+  );
+  b.addFold([[0, 0], [w, 0]]);
+  b.addFold([[0, d], [w, d]]);
+  b.addFold([[0, 0], [0, d]]);
+  b.addFold([[w, 0], [w, d]]);
+  b.addFold([[0, -h], [0, 0]]);
+  b.addFold([[w, -h], [w, 0]]);
+  b.addFold([[0, d], [0, d + h]]);
+  b.addFold([[w, d], [w, d + h]]);
+  b.addRegion(art ? "front" : "base", 0, 0, w, d);
+  b.addLabel(baseLabel, w / 2, d / 2, 5);
+  b.addLabel("WALL", w / 2, -h / 2, 3);
+  b.addLabel("WALL", w / 2, d + h / 2, 3);
+  b.addLabel("GLUE", -f / 2, -h / 2, 2.2);
+  b.addLabel("GLUE", w + f / 2, -h / 2, 2.2);
+  b.addLabel("GLUE", -f / 2, d + h / 2, 2.2);
+  b.addLabel("GLUE", w + f / 2, d + h / 2, 2.2);
+  return b.build(name);
+}
+function lidBox(product, opts = {}) {
+  const gap = opts.gap ?? 2;
+  const t = opts.board ?? 0.5;
+  const W = product.width + 2 * gap;
+  const D = product.depth + 2 * gap;
+  const H = product.height + 1;
+  if ([W, D, H].some((v) => !(v > 0))) throw new Error("Size must be greater than 0");
+  const lidH = Math.min(opts.lidHeight ?? Math.max(15, Math.round(H / 3)), H);
+  const LW = W + 4 * t + 1;
+  const LD = D + 4 * t + 1;
+  const lid = tray("Lid", LW, LD, lidH, "TOP", true);
+  const base = tray("Base", W, D, H, "BASE");
+  return { piece: lid, pieces: [lid, base], inner: { width: W, depth: D, height: H } };
+}
+function labelSheet(labelW, labelH, shape, sheet, spacing = 4) {
+  const w = labelW;
+  const h = shape === "circle" ? labelW : labelH;
+  if (!(w > 0 && h > 0)) throw new Error("Label size must be greater than 0");
+  const usableW = sheet.width - 2 * SHEET_MARGIN - 2;
+  const usableH = sheet.height - 2 * SHEET_MARGIN - 10;
+  const cols = Math.floor((usableW + spacing) / (w + spacing));
+  const rows = Math.floor((usableH + spacing) / (h + spacing));
+  if (cols < 1 || rows < 1) throw new Error(`Labels are too big for ${sheet.label}`);
+  const b = new PieceBuilder();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * (w + spacing);
+      const y = r * (h + spacing);
+      if (shape === "circle") {
+        b.addCut(arc(x + w / 2, y + h / 2, w / 2, 0, 2 * Math.PI, 48).slice(0, -1), true);
+      } else {
+        const rr = Math.min(3, w / 6, h / 6);
+        const h2 = Math.PI / 2;
+        b.addCut(
+          [
+            ...arc(x + w - rr, y + rr, rr, -h2, 0),
+            ...arc(x + w - rr, y + h - rr, rr, 0, h2),
+            ...arc(x + rr, y + h - rr, rr, h2, Math.PI),
+            ...arc(x + rr, y + rr, rr, Math.PI, Math.PI + h2)
+          ],
+          true
+        );
+      }
+      b.addRegion(`label-${r}-${c}`, x, y, w, h);
+    }
+  }
+  return b.build(`${rows * cols} labels`);
+}
+
 // src/lib/dieline/pdf.ts
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 var MM = 72 / 25.4;
@@ -217,18 +342,22 @@ async function piecesToPdf(pieces, opts) {
       const [px, py] = rot ? [piece.height - y, x] : [x, y];
       return { x: (ox + px) * MM, y: pageH - (oy + py) * MM };
     };
-    const text = (str, at, sizeMm, fnt, grey) => {
-      const size = sizeMm * MM;
-      const tw = fnt.widthOfTextAtSize(str, size);
+    const text = (str, at, sizeMm, fnt, grey, maxWmm) => {
+      let size = sizeMm * MM;
+      let tw = fnt.widthOfTextAtSize(str, size);
+      if (maxWmm && tw > maxWmm * MM) {
+        size *= maxWmm * MM / tw;
+        tw = maxWmm * MM;
+      }
       const p = tp(at);
       const color = rgb(grey, grey, grey);
       page.drawText(str, rot ? { x: p.x - size / 3, y: p.y + tw / 2, size, font: fnt, color, rotate: degrees(-90) } : { x: p.x - tw / 2, y: p.y - size / 3, size, font: fnt, color });
     };
     stroke(page, piece.cut, tp, rgb(0, 0, 0), 0.6);
     stroke(page, piece.fold, tp, rgb(0.1, 0.35, 0.85), 0.5, [4, 3]);
-    const front = piece.regions?.front;
-    const hasArt = Boolean(front && artwork && (artwork.brand || artwork.line2 || logo));
-    if (front && artwork) {
+    const artRegions = Object.entries(piece.regions ?? {}).filter(([k]) => k === "front" || k.startsWith("label-")).map(([, r]) => r);
+    const hasArt = Boolean(artRegions.length && artwork && (artwork.brand || artwork.line2 || logo));
+    for (const front of artwork ? artRegions : []) {
       const cx = front.x + front.w / 2;
       if (logo) {
         const scale = Math.min(front.w * 0.6 / logo.width, front.h * 0.3 / logo.height);
@@ -239,11 +368,12 @@ async function piecesToPdf(pieces, opts) {
         const b = tp([cx + lw / 2, top + lh]);
         page.drawImage(logo, rot ? { x: Math.min(a.x, b.x), y: Math.max(a.y, b.y), width: lw * MM, height: lh * MM, rotate: degrees(-90) } : { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: lw * MM, height: lh * MM });
       }
-      if (artwork.brand) text(artwork.brand, [cx, front.y + front.h * (logo ? 0.62 : 0.48)], Math.min(front.w * 0.11, 9), bold, 0.07);
-      if (artwork.line2) text(artwork.line2, [cx, front.y + front.h * (logo ? 0.7 : 0.56)], Math.min(front.w * 0.055, 4.2), font, 0.25);
+      if (!artwork) break;
+      if (artwork.brand) text(artwork.brand, [cx, front.y + front.h * (logo ? 0.62 : 0.48)], Math.min(front.w * 0.11, 9), bold, 0.07, front.w * 0.86);
+      if (artwork.line2) text(artwork.line2, [cx, front.y + front.h * (logo ? 0.7 : 0.56)], Math.min(front.w * 0.055, 4.2), font, 0.25, front.w * 0.86);
     }
     for (const l of piece.labels) {
-      if (hasArt && l.text === "FRONT") continue;
+      if (hasArt && ["FRONT", "TOP"].includes(l.text)) continue;
       text(l.text, [l.x, l.y], l.size, bold, 0.6);
     }
     page.drawText(`${opts.title ?? "dabba"} \xB7 ${piece.name} \xB7 ${sheet.label} \xB7 print at 100% / Actual size`, {
@@ -285,6 +415,52 @@ function stroke(page, lines, tp, color, width, dash) {
 }
 
 // src/lib/design.ts
+var STYLES = [
+  {
+    id: "tuck-end",
+    name: "Tuck end",
+    use: "Perfume, cosmetics, bottles",
+    sizeLabel: "Product size",
+    dims: ["width", "depth", "height"],
+    inserts: true,
+    example: { width: 55, depth: 35, height: 115, line2: "Eau de Parfum \xB7 50 ml" }
+  },
+  {
+    id: "straight-tuck",
+    name: "Straight tuck",
+    use: "Tea, creams, small gifts",
+    sizeLabel: "Product size",
+    dims: ["width", "depth", "height"],
+    inserts: true,
+    example: { width: 60, depth: 40, height: 90, tight: false, line2: "Assam tea \xB7 100 g" }
+  },
+  {
+    id: "sleeve",
+    name: "Sleeve",
+    use: "Soap, chocolate, candle boxes",
+    sizeLabel: "Product size",
+    dims: ["width", "depth", "height"],
+    dimNames: { height: "Sleeve height" },
+    example: { width: 90, depth: 30, height: 60, line2: "Handmade soap \xB7 100 g" }
+  },
+  {
+    id: "lid-box",
+    name: "Lid box",
+    use: "Sweets, hampers, gift sets",
+    sizeLabel: "Product size",
+    dims: ["width", "depth", "height"],
+    example: { width: 120, depth: 120, height: 40, lidHeight: 15, line2: "Kaju katli \xB7 250 g" }
+  },
+  {
+    id: "labels",
+    name: "Labels & stickers",
+    use: "Jars, bottles, packets",
+    sizeLabel: "Label size",
+    dims: ["width", "height"],
+    example: { width: 50, height: 50, labelShape: "circle", line2: "Pure honey \xB7 250 g", sheetId: "a4" }
+  }
+];
+var styleInfo = (id) => STYLES.find((s) => s.id === id) ?? STYLES[0];
 var defaultDesign = {
   style: "tuck-end",
   width: 55,
@@ -293,6 +469,8 @@ var defaultDesign = {
   tight: true,
   shoulder: 85,
   cap: 25,
+  lidHeight: 15,
+  labelShape: "circle",
   brand: "YOUR BRAND",
   line2: "Eau de Parfum \xB7 50 ml",
   sheetId: null
@@ -303,14 +481,17 @@ var num = (v, min, max, fallback) => {
 };
 function cleanDesign(input) {
   const p = input ?? {};
+  const style = STYLES.some((s) => s.id === p.style) ? p.style : "tuck-end";
   return {
-    style: "tuck-end",
+    style,
     width: num(p.width, 5, 400, defaultDesign.width),
     depth: num(p.depth, 5, 400, defaultDesign.depth),
     height: num(p.height, 5, 400, defaultDesign.height),
     tight: Boolean(p.tight ?? defaultDesign.tight),
     shoulder: num(p.shoulder, 0, 400, defaultDesign.shoulder),
     cap: num(p.cap, 0, 200, defaultDesign.cap),
+    lidHeight: num(p.lidHeight, 5, 400, defaultDesign.lidHeight),
+    labelShape: p.labelShape === "rect" ? "rect" : "circle",
     brand: String(p.brand ?? "").slice(0, 24),
     line2: String(p.line2 ?? "").slice(0, 40),
     sheetId: typeof p.sheetId === "string" ? p.sheetId : null
@@ -318,15 +499,39 @@ function cleanDesign(input) {
 }
 function buildPieces(d) {
   const product = { width: d.width, depth: d.depth, height: d.height };
-  const box = tuckEnd(product);
-  const inserts = d.tight ? bottleInserts(product, box.inner, {
-    shoulderHeight: d.shoulder || 0,
-    capWidth: d.cap || void 0,
-    capDepth: d.cap || void 0
-  }) : [];
-  return { box, pieces: [box.piece, ...inserts] };
+  const info = styleInfo(d.style);
+  switch (d.style) {
+    case "sleeve": {
+      const s = sleeve(product);
+      return { main: s.piece, pieces: [s.piece], inner: s.inner };
+    }
+    case "lid-box": {
+      const l = lidBox(product, { lidHeight: d.lidHeight });
+      return { main: l.piece, pieces: l.pieces, inner: l.inner };
+    }
+    case "labels": {
+      const sheet = SHEETS.find((s) => s.id === d.sheetId) ?? SHEETS[0];
+      const p = labelSheet(d.width, d.height, d.labelShape, sheet);
+      return { main: p, pieces: [p], inner: null };
+    }
+    default: {
+      const box = tuckEnd(product, { straight: d.style === "straight-tuck" });
+      const inserts = info.inserts && d.tight ? bottleInserts(product, box.inner, {
+        shoulderHeight: d.shoulder || 0,
+        capWidth: d.cap || void 0,
+        capDepth: d.cap || void 0
+      }) : [];
+      return { main: box.piece, pieces: [box.piece, ...inserts], inner: box.inner };
+    }
+  }
 }
-var designTitle = (d) => `Tuck end ${d.width}\xD7${d.depth}\xD7${d.height} mm`;
+function designTitle(d) {
+  const info = styleInfo(d.style);
+  if (d.style === "labels") {
+    return `${d.labelShape === "circle" ? `Round labels ${d.width} mm` : `Labels ${d.width}\xD7${d.height} mm`}`;
+  }
+  return `${info.name} ${d.width}\xD7${d.depth}\xD7${d.height} mm`;
+}
 export {
   SHEETS,
   buildPieces,

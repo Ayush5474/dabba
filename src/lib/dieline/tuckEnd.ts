@@ -8,10 +8,11 @@ export interface TuckEndResult {
 }
 
 /**
- * Reverse tuck-end box: top lid on the back panel, bottom lid on the front panel.
- * Panel order left → right: glue | front | side | back | side.
+ * Tuck-end box. Panel order left → right: glue | front | side | back | side.
+ * - Reverse tuck (default): top lid on the back panel, bottom lid on the front panel.
+ * - Straight tuck (`straight: true`): both lids on the back panel.
  */
-export function tuckEnd(product: ProductSize, opts: TuckEndOptions = {}): TuckEndResult {
+export function tuckEnd(product: ProductSize, opts: TuckEndOptions & { straight?: boolean } = {}): TuckEndResult {
   const gap = opts.gap ?? 3;
   const topClear = opts.topClearance ?? 1;
   const GLUE = opts.glue ?? 15;
@@ -29,39 +30,36 @@ export function tuckEnd(product: ProductSize, opts: TuckEndOptions = {}): TuckEn
   const bx = sr + D;
   const sl = bx + W;
   const xe = sl + D;
+  const topLid = bx;
+  const bottomLid = opts.straight ? bx : fx;
 
   const b = new PieceBuilder();
 
-  // Glue flap
+  // Glue flap and right edge
   b.addCut([[fx, 0], [fx - GLUE, 5], [fx - GLUE, H - 5], [fx, H]]);
-  // Top edge of front
-  b.addCut([[fx, H], [sr, H]]);
-  // Top dust flaps
-  b.addCut([[sr, H], [sr + 2, H + DUST], [sr + D - 6, H + DUST], [sr + D, H + 4], [sr + D, H]]);
-  b.addCut([[sl, H], [sl, H + 4], [sl + 6, H + DUST], [sl + D - 2, H + DUST], [sl + D, H]]);
-  // Top lid + tuck on back
-  b.addCut([[bx, H], [bx, H + D]]);
-  b.addCut([[bx + W, H + D], [bx + W, H]]);
-  b.addCut(tuckFlap(bx, H + D, W, TUCK, 1));
-  // Right edge
   b.addCut([[xe, 0], [xe, H]]);
-  // Bottom lid + tuck on front
-  b.addCut([[fx, 0], [fx, -D]]);
-  b.addCut([[fx + W, -D], [fx + W, 0]]);
-  b.addCut(tuckFlap(fx, -D, W, TUCK, -1));
-  // Bottom dust flaps
-  b.addCut([[sr, 0], [sr, -4], [sr + 6, -DUST], [sr + D - 2, -DUST], [sr + D, 0]]);
-  b.addCut([[sl, 0], [sl + 2, -DUST], [sl + D - 2, -DUST], [sl + D, 0]]);
-  // Bottom edge of back
-  b.addCut([[bx, 0], [bx + W, 0]]);
 
-  // Folds
+  for (const [y, s, lidX] of [[H, 1, topLid], [0, -1, bottomLid]] as const) {
+    // Main panels: lid or plain edge
+    for (const px of [fx, bx]) {
+      if (px === lidX) {
+        b.addCut([[px, y], [px, y + s * D]]);
+        b.addCut([[px + W, y + s * D], [px + W, y]]);
+        b.addCut(tuckFlap(px, y + s * D, W, TUCK, s));
+        b.addFold([[px, y], [px + W, y]]);
+        b.addFold([[px, y + s * D], [px + W, y + s * D]]);
+      } else {
+        b.addCut([[px, y], [px + W, y]]);
+      }
+    }
+    // Side panels: dust flaps
+    for (const x of [sr, sl]) {
+      b.addCut(dustFlap(x, y, s, D, DUST, lidX + W === x, x + D === lidX));
+      b.addFold([[x, y], [x + D, y]]);
+    }
+  }
+
   for (const x of [fx, sr, bx, sl]) b.addFold([[x, 0], [x, H]]);
-  b.addFold([[sr, H], [xe, H]]);
-  b.addFold([[bx, H + D], [bx + W, H + D]]);
-  b.addFold([[fx, 0], [sr + D, 0]]);
-  b.addFold([[sl, 0], [xe, 0]]);
-  b.addFold([[fx, -D], [fx + W, -D]]);
 
   b.addRegion("front", fx, 0, W, H);
   b.addRegion("back", bx, 0, W, H);
@@ -70,10 +68,17 @@ export function tuckEnd(product: ProductSize, opts: TuckEndOptions = {}): TuckEn
   b.addLabel("BACK", bx + W / 2, H / 2, 5);
   b.addLabel("SIDE", sl + D / 2, H / 2, 4);
   b.addLabel("GLUE", fx - GLUE / 2, H / 2, 2.5);
-  b.addLabel("TOP LID", bx + W / 2, H + D / 2, 3.5);
-  b.addLabel("BOTTOM LID", fx + W / 2, -D / 2, 3.5);
+  b.addLabel("TOP LID", topLid + W / 2, H + D / 2, 3.5);
+  b.addLabel("BOTTOM LID", bottomLid + W / 2, -D / 2, 3.5);
 
   return { piece: b.build("Box"), inner: { width: W, depth: D, height: H } };
+}
+
+/** Dust flap on a side panel; slanted with a small relief next to a lid so the lid can fold. */
+function dustFlap(x: number, y: number, s: 1 | -1, d: number, depth: number, lidLeft: boolean, lidRight: boolean): Point[] {
+  const left: Point[] = lidLeft ? [[x, y + 4 * s], [x + 6, y + depth * s]] : [[x + 2, y + depth * s]];
+  const right: Point[] = lidRight ? [[x + d - 6, y + depth * s], [x + d, y + 4 * s]] : [[x + d - 2, y + depth * s]];
+  return [[x, y], ...left, ...right, [x + d, y]];
 }
 
 /** Tuck flap with rounded corners, starting on fold line y, direction s = +1 up / -1 down. */

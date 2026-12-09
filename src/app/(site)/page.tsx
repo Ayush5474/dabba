@@ -3,12 +3,11 @@ import { Dieline } from "@/components/Dieline";
 import { StoreBadges } from "@/components/StoreBadges";
 import { ButtonLink, Container } from "@/components/ui";
 import { tuckEnd } from "@/lib/dieline";
+import { STYLES } from "@/lib/design";
 
 const styles = [
-  { name: "Tuck end", use: "Perfume, cosmetics", ready: true },
-  { name: "Mailer", use: "E-commerce, gifts" },
-  { name: "Lid box", use: "Sweets, hampers" },
-  { name: "Sleeve", use: "Soaps, candles" },
+  ...STYLES.map((s) => ({ name: s.name, use: s.use, href: `/create?style=${s.id}`, ready: true })),
+  { name: "Mailer box", use: "E-commerce, subscription boxes", href: "/contact", ready: false },
 ];
 
 const plans = [
@@ -62,12 +61,13 @@ export default function Home() {
 
       <section id="styles" className="bg-surface">
         <Container className="py-16">
-          <h2 className="mb-7 text-3xl font-semibold tracking-tight">Box styles</h2>
+          <h2 className="mb-2 text-3xl font-semibold tracking-tight">Boxes, sleeves and labels</h2>
+          <p className="mb-7 text-muted">Pick what you&apos;re packing. Every size is calculated for you.</p>
           <div className="flex flex-wrap gap-4">
             {styles.map((s) => (
               <Link
                 key={s.name}
-                href={s.ready ? "/create" : "/contact"}
+                href={s.href}
                 className="flex flex-[1_1_220px] flex-col gap-1 rounded-2xl bg-white p-6 transition hover:shadow-sm"
               >
                 <span className="font-semibold">{s.name}</span>

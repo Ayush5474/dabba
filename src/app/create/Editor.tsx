@@ -7,7 +7,7 @@ import { Logo } from "@/components/Logo";
 import { Dieline } from "@/components/Dieline";
 import { Alert, Button } from "@/components/ui";
 import { SHEETS, fits, piecesToPdf, smallestSheet } from "@/lib/dieline";
-import { DRAFT_KEY, buildPieces, cleanDesign, defaultDesign, designTitle, type DesignParams } from "@/lib/design";
+import { DRAFT_KEY, STYLES, buildPieces, cleanDesign, designForStyle, designTitle, styleInfo, type Built, type DesignParams, type StyleId } from "@/lib/design";
 import { DESIGN_PRICE_PAISE, formatINR, isAuthConfigured, isPaymentConfigured } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase/client";
 import { useUser } from "@/lib/useUser";
@@ -57,7 +57,10 @@ export function Editor() {
   const router = useRouter();
   const params = useSearchParams();
   const { user } = useUser();
-  const [design, setDesign] = useState<DesignParams>(defaultDesign);
+  const [design, setDesign] = useState<DesignParams>(() => {
+    const s = params.get("style");
+    return designForStyle(STYLES.some((x) => x.id === s) ? (s as StyleId) : "tuck-end");
+  });
   const [designId, setDesignId] = useState<string | null>(params.get("design"));
   const [paid, setPaid] = useState(false);
   const [logoPath, setLogoPath] = useState<string | null>(null);
@@ -114,19 +117,31 @@ export function Editor() {
 
   const set = <K extends keyof DesignParams>(k: K, v: DesignParams[K]) => setDesign((d) => ({ ...d, [k]: v }));
 
-  const result = useMemo(() => {
+  const result = useMemo((): (Built & { error: null }) | { error: string; main: null; inner: null; pieces: [] } => {
     try {
       return { ...buildPieces(design), error: null };
     } catch (e) {
-      return { error: (e as Error).message, box: null, pieces: [] };
+      return { error: (e as Error).message, main: null, inner: null, pieces: [] };
     }
   }, [design]);
+  const info = styleInfo(design.style);
+  const isLabels = design.style === "labels";
+
+  function changeStyle(id: StyleId) {
+    if (id === design.style || paid) return;
+    setDesign((d) => {
+      const next = designForStyle(id, { brand: d.brand });
+      // Keep the user's own second line; replace the example text.
+      const edited = d.line2 !== designForStyle(d.style).line2;
+      return { ...next, line2: edited ? d.line2 : next.line2 };
+    });
+  }
 
   const pieces = result.pieces;
   const auto = smallestSheet(pieces);
   const chosen = SHEETS.find((s) => s.id === design.sheetId);
   const sheet = chosen && pieces.every((p) => fits(p, chosen).ok) ? chosen : auto;
-  const fileName = `dabba-${design.width}x${design.depth}x${design.height}`;
+  const fileName = `dabba-${design.style}-${design.width}x${isLabels ? design.height : `${design.depth}x${design.height}`}`;
 
   async function saveDraftLocally(intent?: "save" | "pay") {
     let logo: string | undefined;
@@ -270,21 +285,58 @@ export function Editor() {
       <div className="flex flex-1 flex-wrap">
         <aside className="flex w-full flex-col gap-6 border-line p-6 md:max-w-[300px] md:flex-[1_1_240px] md:border-r">
           <div>
-            <p className="mb-1 text-xs text-muted">Box style</p>
-            <p className="text-[15px] font-medium">Tuck end <span className="text-sm font-normal text-muted">· more styles soon</span></p>
+            <p className="mb-2 text-xs text-muted">What are you making?</p>
+            <div className="flex flex-col" role="radiogroup" aria-label="Style">
+              {STYLES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={design.style === s.id}
+                  disabled={paid && design.style !== s.id}
+                  onClick={() => changeStyle(s.id)}
+                  className={`flex min-h-11 flex-col justify-center rounded-lg px-3 py-2 text-left ${design.style === s.id ? "bg-ink text-white" : "hover:bg-surface"} disabled:opacity-40`}
+                >
+                  <span className="text-sm font-medium">{s.name}</span>
+                  <span className={`text-xs ${design.style === s.id ? "text-[#d6d6d6]" : "text-muted"}`}>{s.use}</span>
+                </button>
+              ))}
+            </div>
           </div>
           <div>
-            <p className="mb-1 text-xs text-muted">Product size</p>
-            <NumField label="Width" value={design.width} onChange={(v) => set("width", v)} disabled={paid} />
-            <NumField label="Depth" value={design.depth} onChange={(v) => set("depth", v)} disabled={paid} />
-            <NumField label="Height" value={design.height} onChange={(v) => set("height", v)} disabled={paid} />
-            {paid && <p className="mt-2 text-xs text-muted">Paid designs keep their size. Create a new box for another size.</p>}
-            <label className="flex min-h-11 items-center justify-between text-sm">
-              Hold product tight
-              <input type="checkbox" checked={design.tight} onChange={(e) => set("tight", e.target.checked)} className="size-[18px] accent-ink" />
-            </label>
+            <p className="mb-1 text-xs text-muted">{info.sizeLabel}</p>
+            {isLabels && (
+              <div className="mb-1 flex gap-1.5 text-[13px]">
+                {(["circle", "rect"] as const).map((shape) => (
+                  <button
+                    key={shape}
+                    type="button"
+                    disabled={paid}
+                    onClick={() => set("labelShape", shape)}
+                    className={`min-h-9 rounded-full px-3 ${design.labelShape === shape ? "bg-ink text-white" : "border border-[#dcdcdc]"}`}
+                  >
+                    {shape === "circle" ? "Round" : "Rectangle"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {info.dims.includes("width") && (
+              <NumField label={isLabels && design.labelShape === "circle" ? "Diameter" : (info.dimNames?.width ?? "Width")} value={design.width} onChange={(v) => set("width", v)} disabled={paid} />
+            )}
+            {info.dims.includes("depth") && <NumField label={info.dimNames?.depth ?? "Depth"} value={design.depth} onChange={(v) => set("depth", v)} disabled={paid} />}
+            {info.dims.includes("height") && !(isLabels && design.labelShape === "circle") && (
+              <NumField label={info.dimNames?.height ?? "Height"} value={design.height} onChange={(v) => set("height", v)} disabled={paid} />
+            )}
+            {design.style === "lid-box" && <NumField label="Lid height" value={design.lidHeight} onChange={(v) => set("lidHeight", v)} disabled={paid} />}
+            {paid && <p className="mt-2 text-xs text-muted">Paid designs keep their size. Create a new one for another size.</p>}
+            {info.inserts && (
+              <label className="flex min-h-11 items-center justify-between text-sm">
+                Hold product tight
+                <input type="checkbox" checked={design.tight} onChange={(e) => set("tight", e.target.checked)} className="size-[18px] accent-ink" />
+              </label>
+            )}
           </div>
-          {design.tight && (
+          {info.inserts && design.tight && (
             <div>
               <p className="mb-1 text-xs text-muted">Bottle details (top collar)</p>
               <NumField label="Shoulder height" value={design.shoulder} onChange={(v) => set("shoulder", v)} />
@@ -314,13 +366,15 @@ export function Editor() {
         </aside>
 
         <section aria-label="Preview" className="order-first flex min-w-0 flex-[999_1_480px] md:order-none flex-col items-center justify-center gap-6 bg-surface p-6 sm:p-8">
-          {result.error || !result.box ? (
+          {result.error !== null || !result.main ? (
             <p className="text-sm text-muted">{result.error}</p>
           ) : (
             <>
-              <Dieline piece={result.box.piece} art={{ brand: design.brand, line2: design.line2, logoUrl }} className="w-full max-w-[520px]" />
+              <Dieline piece={result.main} art={{ brand: design.brand, line2: design.line2, logoUrl }} className="max-h-[60vh] w-full max-w-[520px]" />
               <p className="text-center text-[13px] text-muted">
-                Box inside {result.box.inner.width} × {result.box.inner.depth} × {result.box.inner.height} mm · Solid = cut · Dashed = fold
+                {result.inner
+                  ? `Inside ${result.inner.width} × ${result.inner.depth} × ${result.inner.height} mm · Solid = cut · Dashed = fold`
+                  : `${result.main.name} per sheet · Cut along the lines`}
               </p>
               {pieces.length > 1 && (
                 <div className="flex flex-wrap justify-center gap-6">
@@ -337,7 +391,7 @@ export function Editor() {
         </section>
 
         <aside className="flex w-full flex-col gap-5 border-line p-6 md:max-w-[320px] md:flex-[1_1_260px] md:border-l">
-          <p className="text-sm font-semibold">Front panel</p>
+          <p className="text-sm font-semibold">{isLabels ? "Label design" : design.style === "lid-box" ? "Lid top" : "Front panel"}</p>
           <label className="flex h-11 cursor-pointer items-center justify-center rounded-full border border-dashed border-[#bdbdbd] text-sm font-medium focus-within:ring-2 focus-within:ring-ink">
             {logoUrl ? "Change logo" : "Upload logo"}
             <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => onLogo(e.target.files?.[0])} />
